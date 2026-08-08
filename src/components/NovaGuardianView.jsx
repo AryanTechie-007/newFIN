@@ -7,9 +7,12 @@ import {
   Plus, 
   Zap, 
   Clock,
-  ShieldCheck
+  ShieldCheck,
+  Sliders,
+  Check,
+  FolderPlus
 } from 'lucide-react';
-import { TRANSACTIONS, AGENTS } from '../data/mockFinancialData';
+import { TRANSACTIONS } from '../data/mockFinancialData';
 import { transactionService } from '../services/transactionService';
 
 export default function NovaGuardianView({ budgets, setBudgets, userProfile, setUserProfile }) {
@@ -19,20 +22,32 @@ export default function NovaGuardianView({ budgets, setBudgets, userProfile, set
   // New Quick Transaction logger state
   const [newDesc, setNewDesc] = useState('');
   const [newAmount, setNewAmount] = useState('');
-  const [newCat, setNewCat] = useState('Food & Dining');
+  const [newCat, setNewCat] = useState(budgets[0]?.category || 'Food & Dining');
 
+  // Custom Category Spending Limit Editor State
+  const [editingLimits, setEditingLimits] = useState(() => 
+    budgets.reduce((acc, b) => ({ ...acc, [b.category]: b.limit }), {})
+  );
+  const [isEditingLimits, setIsEditingLimits] = useState(false);
+  const [newCustomCategory, setNewCustomCategory] = useState('');
+  const [newCustomLimit, setNewCustomLimit] = useState('');
+
+  // Handle adding a new transaction
   const handleAddTransaction = async (e) => {
     e.preventDefault();
     if (!newDesc || !newAmount) return;
 
     const amt = Number(newAmount);
     if (isNaN(amt) || amt <= 0) return;
+    
+    const selectedCategory = newCat || budgets[0]?.category || 'Food & Dining';
+
     const newTx = {
       id: `tx-${Date.now()}`,
       date: new Date().toISOString().split('T')[0],
       description: newDesc,
       amount: amt,
-      category: newCat,
+      category: selectedCategory,
       merchant: newDesc.split(' ')[0],
       type: 'debit'
     };
@@ -58,15 +73,17 @@ export default function NovaGuardianView({ budgets, setBudgets, userProfile, set
 
     // Update budget category progress dynamically
     const updatedBudgets = budgets.map(b => {
-      if (b.category === newCat) {
-        const newSpent = b.spent + amt;
-        const newPct = Math.round((newSpent / b.limit) * 100);
+      if (b.category === selectedCategory) {
+        const newSpent = (b.spent || 0) + amt;
+        const limit = b.limit || 1;
+        const newPct = Math.round((newSpent / limit) * 100);
         let newStatus = 'normal';
         if (newPct >= 100) newStatus = 'exceeded';
         else if (newPct >= 80) newStatus = 'warning';
         return {
           ...b,
           spent: newSpent,
+          percent: newPct,
           percentage: newPct,
           status: newStatus
         };
@@ -81,33 +98,197 @@ export default function NovaGuardianView({ budgets, setBudgets, userProfile, set
     setNewAmount('');
   };
 
+  // Handle saving spending limits and new custom category inputs
+  const handleSaveSpendingLimits = async (e) => {
+    e.preventDefault();
+    
+    let updated = budgets.map(b => {
+      const newLimit = Number(editingLimits[b.category] ?? b.limit);
+      const limitVal = !isNaN(newLimit) && newLimit > 0 ? newLimit : b.limit;
+      const spentVal = b.spent || 0;
+      const pct = Math.round((spentVal / limitVal) * 100);
+      let status = 'normal';
+      if (pct >= 100) status = 'exceeded';
+      else if (pct >= 80) status = 'warning';
+
+      return {
+        ...b,
+        limit: limitVal,
+        percent: pct,
+        percentage: pct,
+        status
+      };
+    });
+
+    // Add new custom category if provided
+    if (newCustomCategory.trim() && newCustomLimit) {
+      const customLimitNum = Number(newCustomLimit);
+      if (!isNaN(customLimitNum) && customLimitNum > 0) {
+        const catName = newCustomCategory.trim();
+        if (!updated.some(b => b.category.toLowerCase() === catName.toLowerCase())) {
+          updated.push({
+            category: catName,
+            spent: 0,
+            limit: customLimitNum,
+            percent: 0,
+            percentage: 0,
+            status: 'normal',
+            color: '#10b981'
+          });
+        }
+      }
+    }
+
+    setBudgets(updated);
+    await transactionService.updateBudgets(updated);
+    setIsEditingLimits(false);
+    setNewCustomCategory('');
+    setNewCustomLimit('');
+  };
+
+  const handleAutoFillAiCaps = () => {
+    const inc = userProfile?.monthlyIncome || 95000;
+    setEditingLimits(prev => ({
+      ...prev,
+      'Food & Dining': Math.round(inc * 0.15),
+      'Shopping & Lifestyle': Math.round(inc * 0.12),
+      'Transport': Math.round(inc * 0.08),
+      'Bills & Utilities': Math.round(inc * 0.10),
+      'Subscriptions': Math.round(inc * 0.03)
+    }));
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       
       {/* Title Header */}
-      <div>
-        <h1 style={{ fontSize: '32px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.02em' }}>
-          Real-Time Budget Guardian
-        </h1>
-        <p style={{ fontSize: '14px', color: '#64748b', marginTop: '4px' }}>
-          Nova streams transaction logs live and enforces category thresholds to protect cash flow surplus.
-        </p>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
+        <div>
+          <h1 style={{ fontSize: '32px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.02em' }}>
+            Real-Time Budget Guardian
+          </h1>
+          <p style={{ fontSize: '14px', color: '#64748b', marginTop: '4px' }}>
+            Nova streams transaction logs live and enforces category thresholds to protect cash flow surplus.
+          </p>
+        </div>
+
+        <button 
+          onClick={() => {
+            setEditingLimits(budgets.reduce((acc, b) => ({ ...acc, [b.category]: b.limit }), {}));
+            setIsEditingLimits(!isEditingLimits);
+          }}
+          className="btn btn-outline"
+          style={{ fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}
+        >
+          <Sliders size={15} />
+          <span>{isEditingLimits ? 'Close Limit Editor' : 'Customize Spending Limits'}</span>
+        </button>
       </div>
+
+      {/* Optional Spending Limits & Categories Customization Panel */}
+      {isEditingLimits && (
+        <div className="card" style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', padding: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div className="card-title" style={{ margin: 0 }}>
+              <Sliders size={18} color="#005f41" />
+              <span>Customize Spending Caps & Add Categories</span>
+            </div>
+            <button 
+              type="button"
+              onClick={handleAutoFillAiCaps}
+              className="btn btn-secondary btn-sm"
+              style={{ fontSize: '11px', color: '#059669', gap: '4px' }}
+              title="Auto-calculate category caps based on your monthly income"
+            >
+              <Zap size={13} color="#059669" /> Auto-Fill AI Recommended Caps (Food, Shopping, etc.)
+            </button>
+          </div>
+
+          <form onSubmit={handleSaveSpendingLimits} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
+              {budgets.map((b) => (
+                <div key={b.category} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <label style={{ fontSize: '12px', fontWeight: '600', color: '#334155' }}>
+                    {b.category} Limit (₹)
+                  </label>
+                  <input
+                    type="number"
+                    className="input"
+                    value={editingLimits[b.category] ?? b.limit}
+                    onChange={(e) => setEditingLimits({ ...editingLimits, [b.category]: e.target.value })}
+                    min="1"
+                    required
+                  />
+                </div>
+              ))}
+            </div>
+
+            {/* Add Custom Category Row */}
+            <div style={{ paddingTop: '12px', borderTop: '1px dashed #cbd5e1' }}>
+              <div style={{ fontSize: '12px', fontWeight: '700', color: '#0f172a', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <FolderPlus size={14} color="#059669" />
+                <span>Add New Custom Category Limit</span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="New Category Name (e.g. Healthcare, Travel)"
+                  value={newCustomCategory}
+                  onChange={(e) => setNewCustomCategory(e.target.value)}
+                />
+                <input
+                  type="number"
+                  className="input"
+                  placeholder="Monthly Cap Amount (₹)"
+                  value={newCustomLimit}
+                  onChange={(e) => setNewCustomLimit(e.target.value)}
+                  min="1"
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
+              <button 
+                type="button" 
+                className="btn btn-outline btn-sm"
+                onClick={() => setIsEditingLimits(false)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-emerald btn-sm" style={{ gap: '6px' }}>
+                <Check size={14} />
+                <span>Save Spending Limits & Apply</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Grid: Category Limit Gauges + Transaction Stream & Alert System */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: '24px' }}>
         
         {/* Left Column: Real-Time Budget Progress Meters */}
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div className="card-title">
-            <ShieldCheck size={18} color="#059669" />
-            <span>Category Spending Thresholds & Limits</span>
+          <div className="card-title" style={{ justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <ShieldCheck size={18} color="#059669" />
+              <span>Category Spending Thresholds & Limits</span>
+            </div>
+            <span className="mono" style={{ fontSize: '11px', color: '#64748b' }}>
+              {budgets.length} Active Categories
+            </span>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             {budgets.map((b, idx) => {
-              const isExceeded = b.percent > 100;
-              const isWarning = b.percent >= 85 && b.percent <= 100;
+              const spent = b?.spent || 0;
+              const limit = b?.limit || 1;
+              const currentPct = Math.round((spent / limit) * 100);
+              
+              const isExceeded = currentPct >= 100;
+              const isWarning = currentPct >= 80 && currentPct < 100;
+
               return (
                 <div 
                   key={idx}
@@ -126,6 +307,7 @@ export default function NovaGuardianView({ budgets, setBudgets, userProfile, set
                       </span>
                       {isExceeded && <span className="badge badge-nova">LIMIT EXCEEDED</span>}
                       {isWarning && <span className="badge badge-iris">APPROACHING LIMIT</span>}
+                      {!isExceeded && !isWarning && <span className="badge" style={{ backgroundColor: '#dcfce7', color: '#15803d' }}>HEALTHY</span>}
                     </div>
 
                     <span className="mono" style={{
@@ -133,7 +315,7 @@ export default function NovaGuardianView({ budgets, setBudgets, userProfile, set
                       fontWeight: '700',
                       color: isExceeded ? '#dc2626' : isWarning ? '#d97706' : '#059669'
                     }}>
-                      {b.percent}%
+                      {currentPct}%
                     </span>
                   </div>
 
@@ -141,7 +323,7 @@ export default function NovaGuardianView({ budgets, setBudgets, userProfile, set
                     <div 
                       className="progress-fill" 
                       style={{ 
-                        width: `${Math.min(100, b.percent)}%`, 
+                        width: `${Math.min(100, currentPct)}%`, 
                         backgroundColor: isExceeded ? '#dc2626' : isWarning ? '#d97706' : '#059669' 
                       }} 
                     />
@@ -149,10 +331,10 @@ export default function NovaGuardianView({ budgets, setBudgets, userProfile, set
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginTop: '8px' }}>
                     <span style={{ color: '#64748b' }}>
-                      Spent: <strong className="mono" style={{ color: '#0f172a' }}>₹{(b?.spent || 0).toLocaleString()}</strong>
+                      Spent: <strong className="mono" style={{ color: '#0f172a' }}>₹{spent.toLocaleString()}</strong>
                     </span>
                     <span style={{ color: '#64748b' }}>
-                      Limit: <strong className="mono" style={{ color: '#0f172a' }}>₹{(b?.limit || 0).toLocaleString()}</strong>
+                      Limit: <strong className="mono" style={{ color: '#0f172a' }}>₹{limit.toLocaleString()}</strong>
                     </span>
                   </div>
                 </div>
@@ -196,11 +378,11 @@ export default function NovaGuardianView({ budgets, setBudgets, userProfile, set
                   value={newCat} 
                   onChange={(e) => setNewCat(e.target.value)}
                 >
-                  <option value="Food & Dining">Food & Dining</option>
-                  <option value="Shopping & Lifestyle">Shopping</option>
-                  <option value="Subscriptions">Subscriptions</option>
-                  <option value="Transport">Transport</option>
-                  <option value="Bills & Utilities">Bills</option>
+                  {budgets.map((b) => (
+                    <option key={b.category} value={b.category}>
+                      {b.category}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -255,3 +437,4 @@ export default function NovaGuardianView({ budgets, setBudgets, userProfile, set
     </div>
   );
 }
+

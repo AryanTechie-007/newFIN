@@ -79,10 +79,17 @@ export default function SettingsView({ userProfile, setUserProfile, budgets, set
       if (b.category === "Transport") newLimit = Number(transportLimit);
       if (b.category === "Bills & Utilities") newLimit = Number(utilitiesLimit);
 
+      const pct = Math.round(((b.spent || 0) / (newLimit || 1)) * 100);
+      let status = 'normal';
+      if (pct >= 100) status = 'exceeded';
+      else if (pct >= 80) status = 'warning';
+
       return {
         ...b,
         limit: newLimit,
-        percentage: Math.round((b.spent / newLimit) * 100)
+        percent: pct,
+        percentage: pct,
+        status
       };
     });
 

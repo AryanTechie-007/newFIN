@@ -15,6 +15,12 @@ function withProgress(goal) {
     goal.monthly_allocation > 0 ? Math.ceil(remaining / goal.monthly_allocation) : null;
   return {
     ...goal,
+    current: goal.saved_amount,
+    savedAmount: goal.saved_amount,
+    target: goal.target_amount,
+    targetAmount: goal.target_amount,
+    monthlyAdd: goal.monthly_allocation,
+    monthlyAllocation: goal.monthly_allocation,
     progress_pct: goal.target_amount > 0
       ? Math.round((goal.saved_amount / goal.target_amount) * 100)
       : 0,
@@ -34,9 +40,12 @@ router.get('/', (req, res) => {
 
 // POST /api/goals — manual add, or accepting one of John's proposals (source: 'john_proposal')
 router.post('/', (req, res) => {
-  const { name, targetAmount, monthlyAllocation, priority, source } = req.body || {};
-  if (!name || !targetAmount) {
-    return res.status(400).json({ error: 'name and targetAmount are required' });
+  const { name, targetAmount, target, monthlyAllocation, monthlyAdd, priority, source } = req.body || {};
+  const numTarget = Number(targetAmount ?? target);
+  const numAlloc = Number(monthlyAllocation ?? monthlyAdd) || 0;
+
+  if (!name || !numTarget) {
+    return res.status(400).json({ error: 'name and target amount are required' });
   }
 
   const info = db
@@ -47,8 +56,8 @@ router.post('/', (req, res) => {
     .run(
       req.userId,
       name,
-      Number(targetAmount),
-      Number(monthlyAllocation) || 0,
+      numTarget,
+      numAlloc,
       priority || 'medium',
       source === 'john_proposal' ? 'john_proposal' : 'user'
     );
@@ -61,17 +70,21 @@ router.patch('/:id', (req, res) => {
   const goal = ownedGoal(req.userId, req.params.id);
   if (!goal) return res.status(404).json({ error: 'Goal not found' });
 
-  const { name, targetAmount, monthlyAllocation, priority, status } = req.body || {};
+  const { name, targetAmount, target, current, savedAmount, monthlyAllocation, monthlyAdd, priority, status } = req.body || {};
+  const newTarget = targetAmount != null || target != null ? Number(targetAmount ?? target) : goal.target_amount;
+  const newSaved = current != null || savedAmount != null ? Number(current ?? savedAmount) : goal.saved_amount;
+  const newStatus = (newSaved >= newTarget) ? 'completed' : (status ?? goal.status);
 
   db.prepare(
-    `UPDATE goals SET name = ?, target_amount = ?, monthly_allocation = ?, priority = ?, status = ?
+    `UPDATE goals SET name = ?, target_amount = ?, saved_amount = ?, monthly_allocation = ?, priority = ?, status = ?
      WHERE id = ?`
   ).run(
     name ?? goal.name,
-    targetAmount != null ? Number(targetAmount) : goal.target_amount,
-    monthlyAllocation != null ? Number(monthlyAllocation) : goal.monthly_allocation,
+    newTarget,
+    newSaved,
+    monthlyAllocation != null || monthlyAdd != null ? Number(monthlyAllocation ?? monthlyAdd) : goal.monthly_allocation,
     priority ?? goal.priority,
-    status ?? goal.status,
+    newStatus,
     goal.id
   );
 
@@ -83,12 +96,16 @@ router.post('/:id/contribute', (req, res) => {
   const goal = ownedGoal(req.userId, req.params.id);
   if (!goal) return res.status(404).json({ error: 'Goal not found' });
 
+  if (goal.saved_amount >= goal.target_amount || goal.status === 'completed') {
+    return res.status(400).json({ error: 'Goal is already completed. Cannot add additional funds.' });
+  }
+
   const amount = Number((req.body || {}).amount);
   if (!amount || amount <= 0) {
     return res.status(400).json({ error: 'A positive amount is required' });
   }
 
-  const newSaved = goal.saved_amount + amount;
+  const newSaved = Math.min(goal.saved_amount + amount, goal.target_amount);
   const status = newSaved >= goal.target_amount ? 'completed' : goal.status;
   db.prepare('UPDATE goals SET saved_amount = ?, status = ? WHERE id = ?').run(
     newSaved,

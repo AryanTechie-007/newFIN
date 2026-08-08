@@ -22,7 +22,6 @@ export default function Sidebar({ activeTab, setActiveTab, userProfile, onLogout
     { id: 'iris', label: 'Spending Advisor', icon: Sparkles, color: '#d97706' },
     { id: 'nova', label: 'Budget Guardian', icon: ShieldCheck, color: '#dc2626' },
     { id: 'atlas', label: 'Saving Strategist', icon: Target, color: '#059669' },
-    { id: 'health', label: 'Financial Health', icon: Activity, color: '#059669' },
     { id: 'settings', label: 'User Profile & Settings', icon: Settings, color: '#64748b' }
   ];
 
@@ -60,7 +59,7 @@ export default function Sidebar({ activeTab, setActiveTab, userProfile, onLogout
             FinMate AI
           </div>
           <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '500', fontFamily: 'var(--font-sans)' }}>
-            FinHack Financial Mentor
+            Financial Coach
           </div>
         </div>
       </div>

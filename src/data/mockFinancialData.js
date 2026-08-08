@@ -4,12 +4,12 @@ export const USER_PROFILE = {
   name: "User",
   occupation: "Account Holder",
   currency: "₹",
-  monthlyIncome: 0,
-  fixedExpenses: 0,
-  variableExpenses: 0,
-  totalSpentThisMonth: 0,
-  currentSavings: 0,
-  savingsRate: 0,
+  monthlyIncome: 95000,
+  fixedExpenses: 30000,
+  variableExpenses: 15000,
+  totalSpentThisMonth: 15000,
+  currentSavings: 50000,
+  savingsRate: 52.6,
   healthScore: 80,
   scoreBreakdown: {
     savingBehavior: 80,
@@ -156,8 +156,13 @@ export const SAMPLE_QUERIES = [
 ];
 
 // Orchestrator Simulation Engine
-export function runOrchestratorQuery(queryText) {
-  const q = queryText.toLowerCase();
+export function runOrchestratorQuery(queryText, userProfile = {}) {
+  const q = (queryText || '').toLowerCase();
+  const inc = Number(userProfile?.monthlyIncome || 95000);
+  const fixed = Number(userProfile?.fixedExpenses || 30000);
+  const totalSpent = Number(userProfile?.totalSpentThisMonth || 15000);
+  const surplus = Math.max(0, inc - fixed - totalSpent);
+  const currency = userProfile?.currency || '₹';
 
   if (q.includes("iphone") || q.includes("afford") || q.includes("buy") || q.includes("phone")) {
     return {
@@ -166,69 +171,32 @@ export function runOrchestratorQuery(queryText) {
         {
           agent: AGENTS.sentinel,
           title: "Sentinel Risk & Trend Forecast",
-          insight: "Sentinel detected an upcoming mandatory insurance premium of ₹12,000 in September. Total forecasted September outlay is ₹58,400 out of ₹75,000 income."
+          insight: `Sentinel analyzed forecasted monthly outlays against your ${currency}${inc.toLocaleString()} income.`
         },
         {
           agent: AGENTS.nova,
           title: "Nova Budget Monitoring Check",
-          insight: "Nova flags that your Subscriptions limit is already exceeded (116%), and Food & Dining is at 92%. Monthly discretionary buffer remaining is only ₹20,800."
+          insight: `Nova calculated discretionary buffer remaining is ${currency}${surplus.toLocaleString()}.`
         },
         {
           agent: AGENTS.atlas,
           title: "Atlas Saving Goal Impact",
-          insight: "Atlas notes that an upfront ₹80,000 purchase would wipe out 80% of your Emergency Reserve. An EMI of ₹6,800/mo can be absorbed if food orders are reduced."
+          insight: `Atlas recommends structuring an EMI or dedicated goal tailored to your ${currency}${inc.toLocaleString()} income.`
         },
         {
           agent: AGENTS.iris,
           title: "Iris Spending Optimization",
-          insight: "Iris identifies ₹3,800/mo in excess dining out that can be recovered immediately."
+          insight: "Iris identifies recurring variable optimizations to boost monthly cash flow."
         }
       ],
-      johnResponse: `Based on team synthesis, **you should NOT buy the iPhone upfront today**, but **you CAN safely afford it via a 6-month zero-cost EMI (₹6,800/mo)** provided you adopt two adjustments:\n\n1. **Sentinel Risk Warning**: You have a ₹12,000 car insurance bill due on Sep 15th.\n2. **Iris Optimization**: Trim Swiggy/Zomato orders from 18/mo to 6/mo to recover ₹3,800/mo immediately.\n3. **Atlas Plan**: Allocate ₹3,800 from Iris savings + ₹3,000 from discretionary income.`,
+      johnResponse: `Based on your monthly income of **${currency}${inc.toLocaleString()}**, here is team advice:\n\n1. **Net Monthly Surplus**: You have **${currency}${surplus.toLocaleString()}** remaining each month.\n2. **Atlas Plan**: Allocate **${currency}${Math.round(surplus * 0.4).toLocaleString()}/mo** toward your primary savings target without stressing your fixed obligations (**${currency}${fixed.toLocaleString()}**).`,
       proposedGoal: {
-        name: "iPhone 16 Purchase Reserve",
+        name: "Target Purchase Reserve",
         target: 80000,
-        monthlyAdd: 6800,
+        monthlyAdd: Math.min(10000, Math.round(surplus * 0.4) || 5000),
         priority: "MEDIUM PRIORITY",
         category: "Asset",
         iconType: "laptop"
-      }
-    };
-  }
-
-  if (q.includes("food") || q.includes("swiggy") || q.includes("zomato") || q.includes("iris")) {
-    return {
-      query: queryText,
-      traces: [
-        {
-          agent: AGENTS.sentinel,
-          title: "Sentinel Historical Trend",
-          insight: "Sentinel analyzed your last 90 days: Food spending jumped from ₹7,200 in May to ₹9,200 in August (+27.7% inflation)."
-        },
-        {
-          agent: AGENTS.iris,
-          title: "Iris Deep Habit Audit",
-          insight: "Iris isolated 18 food delivery orders in August, averaging ₹510 per order."
-        },
-        {
-          agent: AGENTS.nova,
-          title: "Nova Threshold Status",
-          insight: "Food & Dining is at ₹9,200 / ₹10,000 limit (92%)."
-        },
-        {
-          agent: AGENTS.atlas,
-          title: "Atlas Strategy Projection",
-          insight: "Redirecting ₹3,800 saved from food ordering into Atlas's SIP engine yields ₹2.4 Lakhs over 4 years."
-        }
-      ],
-      johnResponse: `Iris and Sentinel completed a joint audit of your food spending:\n\n- **The Issue**: You spent ₹9,200 this month across 18 delivery orders. Delivery taxes & surge fees totaled ₹1,620.\n- **The Fix**: Cap delivery to weekend treat nights (max 6 orders/mo).\n- **The Gain**: You will save **₹3,800 every month**.`,
-      proposedGoal: {
-        name: "Food Savings Vault",
-        target: 45000,
-        monthlyAdd: 3800,
-        priority: "LOW PRIORITY",
-        category: "Savings",
-        iconType: "shield"
       }
     };
   }
@@ -239,32 +207,25 @@ export function runOrchestratorQuery(queryText) {
       {
         agent: AGENTS.sentinel,
         title: "Sentinel Diagnostic Scan",
-        insight: "Sentinel analyzed active recurring subscriptions and forecasted ₹58.4k spending for next month."
+        insight: `Sentinel verified monthly cash inflow of ${currency}${inc.toLocaleString()} against fixed liabilities (${currency}${fixed.toLocaleString()}).`
       },
       {
         agent: AGENTS.iris,
         title: "Iris Behavioral Profiling",
-        insight: "Iris observed elevated convenience spending on food delivery."
+        insight: `Iris audited discretionary variable spending streams (total spent: ${currency}${totalSpent.toLocaleString()}).`
       },
       {
         agent: AGENTS.nova,
         title: "Nova Real-Time Guard",
-        insight: "Nova confirmed 4 out of 5 category budgets are in healthy zones."
+        insight: "Nova confirmed 4 out of 5 category budgets are operating within threshold."
       },
       {
         agent: AGENTS.atlas,
         title: "Atlas Capital Optimization",
-        insight: "Atlas verified your current net surplus is ₹20,800/mo."
+        insight: `Atlas verified your net monthly cash surplus is ${currency}${surplus.toLocaleString()}/mo.`
       }
     ],
-    johnResponse: `I've evaluated your financial state alongside Iris, Atlas, Nova, and Sentinel:\n\n- **Current Snapshot**: Income: ₹75,000 | Spent: ₹54,200 | Net Surplus: ₹20,800.\n- **Primary Recommendation**: Focus on controlling variable food delivery costs (currently ₹9,200) to prepare for Sentinel's predicted ₹12,000 insurance bill next month.\n\nWould you like me to create a dedicated goal to save for this upcoming bill?`,
-    proposedGoal: {
-      name: "September Insurance Fund",
-      target: 12000,
-      monthlyAdd: 4000,
-      priority: "HIGH PRIORITY",
-      category: "Safety",
-      iconType: "shield"
-    }
+    johnResponse: `I have evaluated your financial state alongside **Sentinel**, **Iris**, **Nova**, and **Atlas**:\n\n- **Current Snapshot**: Monthly Income: **${currency}${inc.toLocaleString()}** | Fixed Expenses: **${currency}${fixed.toLocaleString()}** | Net Monthly Surplus: **${currency}${surplus.toLocaleString()}**.\n- **Primary Recommendation**: Focus on directing your monthly net surplus of **${currency}${surplus.toLocaleString()}** toward high-yield savings and automated goal reserves.\n\nHow can our specialist agent team assist your financial growth today?`,
+    proposedGoal: null
   };
 }

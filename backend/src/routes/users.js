@@ -98,12 +98,14 @@ function handleOnboarding(req, res) {
     );
   }
 
-  // Seed Nova's category caps
+  // Seed Nova's category caps with user input or defaults
+  const userCaps = req.body.categoryCaps || req.body.categoryLimits || DEFAULT_CAPS;
   const insertCap = db.prepare(
-    `INSERT OR IGNORE INTO budget_categories (user_id, category, monthly_cap) VALUES (?, ?, ?)`
+    `INSERT INTO budget_categories (user_id, category, monthly_cap) VALUES (?, ?, ?)
+     ON CONFLICT(user_id, category) DO UPDATE SET monthly_cap = excluded.monthly_cap`
   );
-  for (const [category, cap] of Object.entries(DEFAULT_CAPS)) {
-    insertCap.run(req.userId, category, cap);
+  for (const [category, cap] of Object.entries(userCaps)) {
+    insertCap.run(req.userId, category, Number(cap) || 5000);
   }
 
   const profile = getProfile(req.userId);

@@ -56,20 +56,29 @@ export const authService = {
         password: userData.password,
       });
 
-      if (response && response.token) {
-        setAuthToken(response.token);
-      }
+      const userObj = response?.user || { name: userData.name, email: userData.email };
+      const token = response?.token || 'local-token-' + Date.now();
+      setAuthToken(token);
+      try {
+        localStorage.setItem('finmate_active_user', JSON.stringify(userObj));
+      } catch (e) {}
 
       return {
         success: true,
-        user: response?.user || { name: userData.name, email: userData.email },
-        token: response?.token,
+        user: userObj,
+        token: token,
       };
     } catch (error) {
       console.info('Backend auth server offline or unconfigured; proceeding with local user account registration.');
+      const userObj = { name: userData.name, email: userData.email };
+      setAuthToken('local-token-' + Date.now());
+      try {
+        localStorage.setItem('finmate_active_user', JSON.stringify(userObj));
+      } catch (e) {}
+
       return {
         success: true,
-        user: { name: userData.name, email: userData.email },
+        user: userObj,
         isFallback: true,
       };
     }
@@ -86,14 +95,17 @@ export const authService = {
         password: credentials.password,
       });
 
-      if (response && response.token) {
-        setAuthToken(response.token);
-      }
+      const userObj = response?.user || { name: response?.name || credentials.email.split('@')[0], email: credentials.email };
+      const token = response?.token || 'local-token-' + Date.now();
+      setAuthToken(token);
+      try {
+        localStorage.setItem('finmate_active_user', JSON.stringify(userObj));
+      } catch (e) {}
 
       return {
         success: true,
-        user: response?.user || { name: response?.name || credentials.email.split('@')[0], email: credentials.email },
-        token: response?.token,
+        user: userObj,
+        token: token,
       };
     } catch (error) {
       console.info('Backend auth server error or offline; validating against local account registry.');
@@ -114,9 +126,15 @@ export const authService = {
         };
       }
 
+      const userObj = { name: localAcc.name || credentials.email.split('@')[0], email: credentials.email };
+      setAuthToken('local-token-' + Date.now());
+      try {
+        localStorage.setItem('finmate_active_user', JSON.stringify(userObj));
+      } catch (e) {}
+
       return {
         success: true,
-        user: { name: localAcc.name || credentials.email.split('@')[0], email: credentials.email },
+        user: userObj,
         isFallback: true,
       };
     }
@@ -133,6 +151,9 @@ export const authService = {
       console.warn('Backend logout failed or offline:', error.message);
     } finally {
       setAuthToken(null);
+      try {
+        localStorage.removeItem('finmate_active_user');
+      } catch (e) {}
     }
     return { success: true };
   },
@@ -142,17 +163,42 @@ export const authService = {
    * GET /api/auth/me
    */
   async getCurrentUser() {
+    let localUser = null;
+    try {
+      const stored = localStorage.getItem('finmate_active_user');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed && parsed.email) localUser = parsed;
+      }
+    } catch (e) {}
+
     try {
       const response = await api.get('/auth/me');
+      const apiUser = response?.user || response;
+      if (apiUser && apiUser.email) {
+        try {
+          localStorage.setItem('finmate_active_user', JSON.stringify(apiUser));
+        } catch (e) {}
+        return {
+          success: true,
+          user: apiUser,
+        };
+      }
+    } catch (error) {
+      console.info('Backend auth me check failed or offline, checking local active user session...');
+    }
+
+    if (localUser) {
       return {
         success: true,
-        user: response?.user || response,
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.message,
+        user: localUser,
+        isFallback: true,
       };
     }
+
+    return {
+      success: false,
+      error: 'No active session found.',
+    };
   },
 };

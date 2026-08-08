@@ -7,7 +7,6 @@ import IrisAdvisorView from './components/IrisAdvisorView';
 import AtlasStrategistView from './components/AtlasStrategistView';
 import NovaGuardianView from './components/NovaGuardianView';
 import SpendingAnalyserView from './components/SpendingAnalyserView';
-import FinancialHealthView from './components/FinancialHealthView';
 import SettingsView from './components/SettingsView';
 import AuthView from './components/AuthView';
 import OnboardingView from './components/OnboardingView';
@@ -95,15 +94,57 @@ export default function App() {
   const [onboardingInitialData, setOnboardingInitialData] = useState(null);
 
   const [activeTab, setActiveTab] = useState('john');
-  const [userProfile, setUserProfile] = useState(USER_PROFILE);
+  const [userProfile, setUserProfile] = useState(() => {
+    try {
+      const cached = localStorage.getItem('finmate_user_profile');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed.monthlyIncome === 'number' && parsed.monthlyIncome > 0) {
+          return parsed;
+        }
+      }
+    } catch (e) {}
+    return USER_PROFILE;
+  });
   const [budgets, setBudgets] = useState(BUDGET_BUDGETS);
-  const [goals, setGoals] = useState(INITIAL_SAVINGS_GOALS);
+  const [goals, setGoals] = useState(() => {
+    try {
+      const cachedProf = localStorage.getItem('finmate_user_profile');
+      const parsedProf = cachedProf ? JSON.parse(cachedProf) : null;
+      const uKey = parsedProf?.email ? parsedProf.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guest';
+      const cachedGoals = localStorage.getItem('finmate_user_goals_' + uKey);
+      if (cachedGoals) {
+        const parsed = JSON.parse(cachedGoals);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (e) {}
+    return INITIAL_SAVINGS_GOALS;
+  });
   const [toastMessage, setToastMessage] = useState(null);
 
   const showNotification = (title, detail) => {
     setToastMessage({ title, detail });
     setTimeout(() => setToastMessage(null), 3500);
   };
+
+  // Persist userProfile changes to localStorage
+  useEffect(() => {
+    try {
+      if (userProfile && userProfile.monthlyIncome > 0) {
+        localStorage.setItem('finmate_user_profile', JSON.stringify(userProfile));
+      }
+    } catch (e) {}
+  }, [userProfile]);
+
+  // Persist goals changes to user-scoped localStorage
+  useEffect(() => {
+    try {
+      if (goals && Array.isArray(goals) && goals.length > 0) {
+        const uKey = userProfile?.email ? userProfile.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guest';
+        localStorage.setItem('finmate_user_goals_' + uKey, JSON.stringify(goals));
+      }
+    } catch (e) {}
+  }, [goals, userProfile?.email]);
 
   // Check authentication session on application startup
   useEffect(() => {
@@ -112,23 +153,64 @@ export default function App() {
         const authRes = await authService.getCurrentUser();
         if (authRes.success && authRes.user) {
           const sessionUser = authRes.user;
+          const uKey = sessionUser.email ? sessionUser.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guest';
 
           // Fetch user profile from API
           const profRes = await profileService.getProfile();
           if (profRes.success && profRes.profile) {
-            setUserProfile(profRes.profile);
+            const apiIncome = Number(profRes.profile.monthlyIncome || profRes.profile.monthly_income || 0);
+            setUserProfile(prev => {
+              const finalIncome = apiIncome > 0 ? apiIncome : (prev?.monthlyIncome || 95000);
+              const merged = {
+                ...USER_PROFILE,
+                ...prev,
+                ...profRes.profile,
+                monthlyIncome: finalIncome,
+                name: profRes.profile.name || sessionUser.name || prev?.name || 'User',
+                email: sessionUser.email || prev?.email
+              };
+              try {
+                localStorage.setItem('finmate_user_profile', JSON.stringify(merged));
+              } catch (e) {}
+              return merged;
+            });
           } else {
             setUserProfile(prev => ({ 
               ...(prev || USER_PROFILE), 
               name: sessionUser.name || 'User',
-              email: sessionUser.email 
+              email: sessionUser.email,
+              monthlyIncome: prev?.monthlyIncome || USER_PROFILE.monthlyIncome || 95000
             }));
           }
 
+          // Load cached goals for this user if available
+          const cachedGoalsRaw = localStorage.getItem('finmate_user_goals_' + uKey);
+          let localGoals = null;
+          try {
+            if (cachedGoalsRaw) {
+              const parsed = JSON.parse(cachedGoalsRaw);
+              if (Array.isArray(parsed) && parsed.length > 0) localGoals = parsed;
+            }
+          } catch (e) {}
+
           // Fetch user goals from API
           const goalsRes = await goalService.getGoals();
-          if (goalsRes.success && goalsRes.goals.length > 0) {
+          if (goalsRes.success && Array.isArray(goalsRes.goals) && goalsRes.goals.length > 0) {
             setGoals(goalsRes.goals);
+            try {
+              localStorage.setItem('finmate_user_goals_' + uKey, JSON.stringify(goalsRes.goals));
+            } catch (e) {}
+          } else if (localGoals && localGoals.length > 0) {
+            setGoals(localGoals);
+            // Sync local goals back to backend
+            for (const g of localGoals) {
+              await goalService.createGoal(g);
+            }
+          } else {
+            setGoals(INITIAL_SAVINGS_GOALS);
+            try {
+              localStorage.setItem('finmate_user_goals_' + uKey, JSON.stringify(INITIAL_SAVINGS_GOALS));
+            } catch (e) {}
           }
 
           // Fetch category budgets from API
@@ -158,10 +240,17 @@ export default function App() {
     setAuthMode('onboarding');
   };
 
-  const handleCompleteOnboarding = (newProfile, newGoal) => {
+  const handleCompleteOnboarding = (newProfile, newGoal, newBudgets) => {
     setUserProfile(newProfile);
-    if (newGoal) {
-      setGoals(prev => [newGoal, ...(prev || [])]);
+    const uKey = newProfile?.email ? newProfile.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guest';
+    const initGoals = newGoal ? [newGoal, ...INITIAL_SAVINGS_GOALS] : INITIAL_SAVINGS_GOALS;
+    setGoals(initGoals);
+    try {
+      localStorage.setItem('finmate_user_goals_' + uKey, JSON.stringify(initGoals));
+    } catch (e) {}
+
+    if (newBudgets && newBudgets.length > 0) {
+      setBudgets(newBudgets);
     }
     setIsAuthenticated(true);
     setAuthMode('authenticated');
@@ -169,6 +258,7 @@ export default function App() {
   };
 
   const handleLoginSuccess = async (userObj) => {
+    const uKey = userObj.email ? userObj.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : 'guest';
     setUserProfile(prev => ({ 
       ...(prev || USER_PROFILE), 
       name: userObj.name || prev?.name || 'User', 
@@ -182,9 +272,25 @@ export default function App() {
         setUserProfile(profRes.profile);
       }
 
+      const cachedGoalsRaw = localStorage.getItem('finmate_user_goals_' + uKey);
+      let localGoals = null;
+      try {
+        if (cachedGoalsRaw) {
+          const parsed = JSON.parse(cachedGoalsRaw);
+          if (Array.isArray(parsed) && parsed.length > 0) localGoals = parsed;
+        }
+      } catch (e) {}
+
       const goalsRes = await goalService.getGoals();
-      if (goalsRes.success && goalsRes.goals.length > 0) {
+      if (goalsRes.success && Array.isArray(goalsRes.goals) && goalsRes.goals.length > 0) {
         setGoals(goalsRes.goals);
+        try {
+          localStorage.setItem('finmate_user_goals_' + uKey, JSON.stringify(goalsRes.goals));
+        } catch (e) {}
+      } else if (localGoals && localGoals.length > 0) {
+        setGoals(localGoals);
+      } else {
+        setGoals(INITIAL_SAVINGS_GOALS);
       }
     } catch (e) {
       console.warn('Backend load on login fallback:', e.message);
@@ -200,6 +306,7 @@ export default function App() {
     setIsAuthenticated(false);
     setAuthMode('login');
     setUserProfile(USER_PROFILE);
+    setGoals(INITIAL_SAVINGS_GOALS);
     showNotification("Logged Out", "You have been logged out securely.");
   };
 
@@ -284,8 +391,6 @@ export default function App() {
         return <NovaGuardianView budgets={budgets} setBudgets={setBudgets} userProfile={userProfile} setUserProfile={setUserProfile} />;
       case 'analyser':
         return <SpendingAnalyserView userProfile={userProfile} />;
-      case 'health':
-        return <FinancialHealthView userProfile={userProfile} />;
       case 'settings':
         return (
           <SettingsView 
@@ -303,6 +408,9 @@ export default function App() {
             goals={goals} 
             onAcceptGoal={handleAddGoalFromJohn} 
             setActiveTab={setActiveTab} 
+            budgets={budgets}
+            setBudgets={setBudgets}
+            showNotification={showNotification}
           />
         );
     }

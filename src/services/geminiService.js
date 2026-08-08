@@ -47,7 +47,7 @@ Provide a structured response in valid JSON format with the following fields:
 }
 Ensure your output is strictly valid JSON ONLY, without markdown code fence wrappers if possible.`;
 
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash-latest', 'gemini-1.5-flash', 'gemini-pro'];
+  const models = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash-latest'];
   let lastError = null;
 
   for (const model of models) {
@@ -121,7 +121,7 @@ export async function askGeminiJohn(userQuery, userProfile, activeGoals, convers
   }
 
   // 3. Orchestrator local fallback
-  const localResult = runOrchestratorQuery(userQuery);
+  const localResult = runOrchestratorQuery(userQuery, userProfile);
   return {
     success: true,
     text: localResult.johnResponse,

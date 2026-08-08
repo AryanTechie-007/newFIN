@@ -15,8 +15,6 @@ export default function Header({ activeTab, onSync }) {
         return { title: 'Nova — Real-Time Budget Guardian', subtitle: 'Active security sentinel enforcing spending caps, alerting on limit breaches', agent: AGENTS.nova };
       case 'analyser':
         return { title: 'Spending & Trend Analyser', subtitle: 'Interactive monthly and annual spending trend analysis fed into John Master Agent', agent: null };
-      case 'health':
-        return { title: 'Financial Health Scorecard', subtitle: 'Comprehensive financial wellness diagnostic across saving, spending, and planning', agent: null };
       case 'settings':
         return { title: 'Financial Profile & Settings', subtitle: 'User custom income, housing bills, and monthly category budget caps', agent: null };
       default:
@@ -64,22 +62,6 @@ export default function Header({ activeTab, onSync }) {
           <RefreshCw size={13} />
           <span>Resync Agents</span>
         </button>
-
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          padding: '6px 12px',
-          backgroundColor: '#f8fafc',
-          border: '1px solid #e2e8f0',
-          borderRadius: 'var(--radius-sm)'
-        }}>
-          <Zap size={14} color="#059669" />
-          <span style={{ fontSize: '12px', color: '#475569', fontFamily: 'var(--font-sans)' }}>Health Score:</span>
-          <span className="mono" style={{ fontSize: '13px', fontWeight: '700', color: '#059669', fontFamily: 'var(--font-serif)' }}>
-            {USER_PROFILE.healthScore}/100
-          </span>
-        </div>
       </div>
     </header>
   );

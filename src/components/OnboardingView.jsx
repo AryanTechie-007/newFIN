@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Sparkles, Target, DollarSign, User, AlertCircle, Loader2, ShieldCheck } from 'lucide-react';
+import { Sparkles, Target, DollarSign, User, AlertCircle, Loader2, ShieldCheck, Sliders } from 'lucide-react';
 import { profileService } from '../services/profileService';
 import { goalService } from '../services/goalService';
+import { transactionService } from '../services/transactionService';
 
 export default function OnboardingView({ initialData, onCompleteOnboarding }) {
   const [name, setName] = useState(initialData?.name || '');
@@ -16,6 +17,13 @@ export default function OnboardingView({ initialData, onCompleteOnboarding }) {
   const [primaryGoalTarget, setPrimaryGoalTarget] = useState('');
   const [monthlyContribution, setMonthlyContribution] = useState('');
   const [financialObjective, setFinancialObjective] = useState('Build Emergency Fund & Financial Discipline');
+
+  // Nova Guardian Category Spending Limit States
+  const [foodLimit, setFoodLimit] = useState('10000');
+  const [shoppingLimit, setShoppingLimit] = useState('10000');
+  const [transportLimit, setTransportLimit] = useState('5000');
+  const [utilitiesLimit, setUtilitiesLimit] = useState('5000');
+  const [subLimit, setSubLimit] = useState('3000');
   
   // Risk Strategy Profile
   const [riskProfile, setRiskProfile] = useState('Balanced');
@@ -78,6 +86,22 @@ export default function OnboardingView({ initialData, onCompleteOnboarding }) {
     const netSurplus = Math.max(0, numIncome - totalSpent);
     const savingsRate = numIncome > 0 ? Number(((netSurplus / numIncome) * 100).toFixed(1)) : 0;
 
+    const userCategoryCaps = {
+      'Food & Dining': Number(foodLimit) || 10000,
+      'Shopping & Lifestyle': Number(shoppingLimit) || 10000,
+      'Transport': Number(transportLimit) || 5000,
+      'Bills & Utilities': Number(utilitiesLimit) || 5000,
+      'Subscriptions': Number(subLimit) || 3000,
+    };
+
+    const initialBudgets = [
+      { category: 'Food & Dining', spent: 0, limit: Number(foodLimit) || 10000, percent: 0, percentage: 0, status: 'normal', color: '#d97706' },
+      { category: 'Shopping & Lifestyle', spent: 0, limit: Number(shoppingLimit) || 10000, percent: 0, percentage: 0, status: 'normal', color: '#2563eb' },
+      { category: 'Transport', spent: 0, limit: Number(transportLimit) || 5000, percent: 0, percentage: 0, status: 'normal', color: '#059669' },
+      { category: 'Bills & Utilities', spent: 0, limit: Number(utilitiesLimit) || 5000, percent: 0, percentage: 0, status: 'normal', color: '#7c3aed' },
+      { category: 'Subscriptions', spent: 0, limit: Number(subLimit) || 3000, percent: 0, percentage: 0, status: 'normal', color: '#dc2626' }
+    ];
+
     const onboardingProfile = {
       name,
       email,
@@ -113,21 +137,24 @@ export default function OnboardingView({ initialData, onCompleteOnboarding }) {
     };
 
     try {
-      // Send onboarding profile to backend API (POST /api/profile/onboarding)
+      // Send onboarding profile & category caps to backend API (POST /api/profile/onboarding)
       const profileResult = await profileService.saveOnboarding({
         ...onboardingProfile,
         initialGoal,
+        categoryCaps: userCategoryCaps,
       });
 
       // Save initial goal to backend API (POST /api/goals)
       await goalService.createGoal(initialGoal);
 
+      // Save category budgets to backend API (PUT /api/budgets)
+      await transactionService.updateBudgets(initialBudgets);
+
       const finalProfile = profileResult.profile || onboardingProfile;
-      onCompleteOnboarding(finalProfile, initialGoal);
+      onCompleteOnboarding(finalProfile, initialGoal, initialBudgets);
     } catch (err) {
       console.warn('Backend onboarding API exception:', err);
-      // Fallback completion so user flow remains responsive
-      onCompleteOnboarding(onboardingProfile, initialGoal);
+      onCompleteOnboarding(onboardingProfile, initialGoal, initialBudgets);
     } finally {
       setIsLoading(false);
     }
@@ -342,20 +369,84 @@ export default function OnboardingView({ initialData, onCompleteOnboarding }) {
             </div>
           </div>
 
-          {/* Section 4: Risk Profile */}
+          {/* Section 4: Nova Category Spending Limits */}
           <div>
-            <label style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', marginBottom: '6px', display: 'block', fontFamily: 'var(--font-sans)' }}>
-              Financial Risk & Planning Strategy
-            </label>
-            <select
-              className="input"
-              value={riskProfile}
-              onChange={(e) => setRiskProfile(e.target.value)}
-            >
-              <option value="Conservative">Conservative — Safety & Emergency Cushion First</option>
-              <option value="Balanced">Balanced — Optimized Savings + Moderate Growth</option>
-              <option value="Aggressive">Aggressive — Maximum Wealth Accumulation & SIPs</option>
-            </select>
+            <div style={{ fontSize: '14px', fontWeight: '700', color: '#0f172a', marginBottom: '12px', fontFamily: 'var(--font-serif)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Sliders size={16} color="#059669" />
+              <span>4. Category Spending Thresholds & Limits (Nova Guardian)</span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div>
+                <label style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', marginBottom: '4px', display: 'block', fontFamily: 'var(--font-sans)' }}>
+                  Food & Dining Limit (₹)
+                </label>
+                <input
+                  type="number"
+                  className="input"
+                  value={foodLimit}
+                  onChange={(e) => setFoodLimit(e.target.value)}
+                  min="1"
+                  required
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', marginBottom: '4px', display: 'block', fontFamily: 'var(--font-sans)' }}>
+                  Shopping & Lifestyle Limit (₹)
+                </label>
+                <input
+                  type="number"
+                  className="input"
+                  value={shoppingLimit}
+                  onChange={(e) => setShoppingLimit(e.target.value)}
+                  min="1"
+                  required
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', marginBottom: '4px', display: 'block', fontFamily: 'var(--font-sans)' }}>
+                  Transport Limit (₹)
+                </label>
+                <input
+                  type="number"
+                  className="input"
+                  value={transportLimit}
+                  onChange={(e) => setTransportLimit(e.target.value)}
+                  min="1"
+                  required
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', marginBottom: '4px', display: 'block', fontFamily: 'var(--font-sans)' }}>
+                  Bills & Utilities Limit (₹)
+                </label>
+                <input
+                  type="number"
+                  className="input"
+                  value={utilitiesLimit}
+                  onChange={(e) => setUtilitiesLimit(e.target.value)}
+                  min="1"
+                  required
+                />
+              </div>
+            </div>
+
+            <div style={{ marginTop: '12px' }}>
+              <label style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', marginBottom: '4px', display: 'block', fontFamily: 'var(--font-sans)' }}>
+                Subscriptions Limit (₹)
+              </label>
+              <input
+                type="number"
+                className="input"
+                value={subLimit}
+                onChange={(e) => setSubLimit(e.target.value)}
+                min="1"
+                required
+              />
+            </div>
           </div>
 
           {/* Submit */}
@@ -381,3 +472,4 @@ export default function OnboardingView({ initialData, onCompleteOnboarding }) {
     </div>
   );
 }
+

@@ -12,7 +12,9 @@ import {
   Shield,
   Edit,
   DollarSign,
-  Trash2
+  Trash2,
+  CheckCircle2,
+  Award
 } from 'lucide-react';
 import { AGENTS } from '../data/mockFinancialData';
 import { goalService } from '../services/goalService';
@@ -42,6 +44,30 @@ export default function AtlasStrategistView({ goals, setGoals, userProfile }) {
   const [isCommitted, setIsCommitted] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const [filterTab, setFilterTab] = useState('all'); // 'all' | 'ongoing' | 'completed'
+
+  const ongoingGoals = (goals || []).filter(g => {
+    const cur = g.current ?? g.saved_amount ?? g.savedAmount ?? 0;
+    const tgt = g.target ?? g.target_amount ?? g.targetAmount ?? 1;
+    return cur < tgt && g.status !== 'completed';
+  });
+
+  const completedGoals = (goals || []).filter(g => {
+    const cur = g.current ?? g.saved_amount ?? g.savedAmount ?? 0;
+    const tgt = g.target ?? g.target_amount ?? g.targetAmount ?? 1;
+    return cur >= tgt || g.status === 'completed';
+  });
+
+  const displayedGoals = (goals || []).filter(g => {
+    const cur = g.current ?? g.saved_amount ?? g.savedAmount ?? 0;
+    const tgt = g.target ?? g.target_amount ?? g.targetAmount ?? 1;
+    const isCompleted = cur >= tgt || g.status === 'completed';
+
+    if (filterTab === 'ongoing') return !isCompleted;
+    if (filterTab === 'completed') return isCompleted;
+    return true;
+  });
+
   const getIcon = (type) => {
     switch (type) {
       case 'shield': return <Shield size={18} />;
@@ -54,8 +80,8 @@ export default function AtlasStrategistView({ goals, setGoals, userProfile }) {
   const handleOpenEdit = (goal) => {
     setEditingGoal(goal);
     setEditName(goal.name);
-    setEditCurrent(goal.current);
-    setEditTarget(goal.target);
+    setEditCurrent(goal.current ?? goal.saved_amount ?? 0);
+    setEditTarget(goal.target ?? goal.target_amount ?? 1000);
     setEditPriority(goal.priority || 'MEDIUM PRIORITY');
     setAddFundsAmount('');
     setErrorMsg('');
@@ -66,25 +92,36 @@ export default function AtlasStrategistView({ goals, setGoals, userProfile }) {
     setErrorMsg('');
     if (!editingGoal) return;
 
-    const extraMoney = Number(addFundsAmount) || 0;
-    const finalCurrent = Number(editCurrent) + extraMoney;
+    const currentSaved = Number(editCurrent);
     const numTarget = Number(editTarget);
+    const extraMoney = Number(addFundsAmount) || 0;
+
+    const isAlreadyCompleted = currentSaved >= numTarget || editingGoal.status === 'completed';
+
+    if (isAlreadyCompleted && extraMoney > 0) {
+      setErrorMsg("This goal is already completed. You cannot add additional funds.");
+      return;
+    }
 
     if (numTarget <= 0) {
       setErrorMsg('Target savings amount must be greater than zero.');
       return;
     }
 
+    const finalCurrent = currentSaved + extraMoney;
     if (finalCurrent > numTarget) {
       setErrorMsg(`Total saved amount (₹${finalCurrent.toLocaleString()}) cannot exceed the target goal amount (₹${numTarget.toLocaleString()}).`);
       return;
     }
+
+    const isDone = finalCurrent >= numTarget;
 
     const updatedGoal = {
       ...editingGoal,
       name: editName,
       current: finalCurrent,
       target: numTarget,
+      status: isDone ? 'completed' : (editingGoal.status || 'active'),
       priority: editPriority
     };
 
@@ -137,6 +174,44 @@ export default function AtlasStrategistView({ goals, setGoals, userProfile }) {
     setShowAddModal(false);
   };
 
+  const handleCommitPlan = async () => {
+    setIsCommitted(true);
+    
+    // Check if an Emergency Fund or Atlas AI goal already exists
+    const existingAiGoal = goals.find(g => 
+      g.name?.toLowerCase().includes('emergency') || 
+      g.name?.toLowerCase().includes('atlas') ||
+      g.name?.toLowerCase().includes('ai strategy')
+    );
+
+    if (!existingAiGoal) {
+      const aiGoal = {
+        id: `goal-ai-${Date.now()}`,
+        name: 'Atlas AI Strategy Reserve',
+        priority: 'HIGH PRIORITY',
+        current: 15000,
+        target: 240000,
+        targetDate: 'Expected in 8 months',
+        category: 'AI Recommendation',
+        iconType: 'shield',
+        monthlyAdd: 20000
+      };
+
+      setGoals(prev => [aiGoal, ...prev]);
+      await goalService.createGoal(aiGoal);
+    } else {
+      // If goal exists, add ₹15,000 initial allocation & set monthly contribution to ₹20,000
+      const currentVal = existingAiGoal.current ?? existingAiGoal.saved_amount ?? 0;
+      const updated = {
+        ...existingAiGoal,
+        monthlyAdd: 20000,
+        current: currentVal + 15000
+      };
+      setGoals(prev => prev.map(g => (g.id === existingAiGoal.id ? updated : g)));
+      await goalService.updateGoal(existingAiGoal.id, updated);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       
@@ -163,76 +238,154 @@ export default function AtlasStrategistView({ goals, setGoals, userProfile }) {
       {/* Main Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: '24px' }}>
         
-        {/* Left Column: All Goals with Edit / Add Funds Options */}
+        {/* Left Column: Goals List with Filter Tabs */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           
+          {/* Classification Filter Tabs */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', backgroundColor: '#ffffff', padding: '6px 10px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+            <button
+              onClick={() => setFilterTab('all')}
+              className={`btn ${filterTab === 'all' ? 'btn-emerald' : 'btn-secondary'}`}
+              style={{ fontSize: '12px', padding: '6px 14px' }}
+            >
+              All Objectives ({goals?.length || 0})
+            </button>
+            <button
+              onClick={() => setFilterTab('ongoing')}
+              className={`btn ${filterTab === 'ongoing' ? 'btn-emerald' : 'btn-secondary'}`}
+              style={{ fontSize: '12px', padding: '6px 14px' }}
+            >
+              ⏳ Ongoing ({ongoingGoals.length})
+            </button>
+            <button
+              onClick={() => setFilterTab('completed')}
+              className={`btn ${filterTab === 'completed' ? 'btn-emerald' : 'btn-secondary'}`}
+              style={{ fontSize: '12px', padding: '6px 14px' }}
+            >
+              🎉 Completed ({completedGoals.length})
+            </button>
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
-            {goals.map((g) => {
-              const pct = Math.min(100, Math.round((g.current / g.target) * 100));
-              const isHigh = g.priority === 'HIGH PRIORITY';
-              return (
-                <div key={g.id} className="card" style={{ padding: '24px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '10px', fontWeight: '700', color: '#64748b', fontFamily: 'var(--font-sans)', letterSpacing: '0.05em' }}>
-                        {g.priority || 'SAVINGS GOAL'}
-                      </span>
-                      <div style={{
-                        width: '36px',
-                        height: '36px',
-                        borderRadius: '8px',
-                        backgroundColor: isHigh ? '#d1fae5' : '#f1f5f9',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: isHigh ? '#059669' : '#475569'
-                      }}>
-                        {getIcon(g.iconType)}
+            {displayedGoals.length === 0 ? (
+              <div className="card" style={{ textAlign: 'center', padding: '40px', color: '#64748b', fontSize: '13px', gridColumn: '1 / -1' }}>
+                No objectives found under <strong>"{filterTab}"</strong>.
+              </div>
+            ) : (
+              displayedGoals.map((g) => {
+                const currentVal = g.current ?? g.saved_amount ?? g.savedAmount ?? 0;
+                const targetVal = g.target ?? g.target_amount ?? g.targetAmount ?? 1;
+                const isCompleted = currentVal >= targetVal || g.status === 'completed';
+                const pct = targetVal > 0 ? Math.min(100, Math.round((currentVal / targetVal) * 100)) : 0;
+                const isHigh = g.priority === 'HIGH PRIORITY' || g.priority === 'high';
+
+                return (
+                  <div 
+                    key={g.id || g.name} 
+                    className="card" 
+                    style={{ 
+                      padding: '24px', 
+                      display: 'flex', 
+                      flexDirection: 'column', 
+                      justifyContent: 'space-between',
+                      border: isCompleted ? '1.5px solid #10b981' : '1px solid #e2e8f0',
+                      backgroundColor: isCompleted ? '#fafdfe' : '#ffffff'
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        {isCompleted ? (
+                          <span className="badge badge-emerald" style={{ fontSize: '10px', display: 'flex', alignItems: 'center', gap: '4px', padding: '3px 8px' }}>
+                            <CheckCircle2 size={12} /> 🎉 COMPLETED
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: '10px', fontWeight: '700', color: '#64748b', fontFamily: 'var(--font-sans)', letterSpacing: '0.05em' }}>
+                            {g.priority || 'SAVINGS GOAL'}
+                          </span>
+                        )}
+                        
+                        <div style={{
+                          width: '36px',
+                          height: '36px',
+                          borderRadius: '8px',
+                          backgroundColor: isCompleted ? '#d1fae5' : (isHigh ? '#d1fae5' : '#f1f5f9'),
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: isCompleted ? '#059669' : (isHigh ? '#059669' : '#475569')
+                        }}>
+                          {getIcon(g.iconType)}
+                        </div>
+                      </div>
+
+                      <div style={{ fontSize: '20px', fontWeight: '700', color: '#0f172a', marginTop: '10px', fontFamily: 'var(--font-serif)' }}>
+                        {g.name}
+                      </div>
+
+                      <div style={{ marginTop: '14px', display: 'flex', alignItems: 'baseline', gap: '6px' }}>
+                        <span className="mono" style={{ fontSize: '24px', fontWeight: '700', color: isCompleted ? '#059669' : '#0f172a', fontFamily: 'var(--font-serif)' }}>
+                          ₹{currentVal.toLocaleString()}
+                        </span>
+                        <span className="mono" style={{ fontSize: '12px', color: '#64748b', fontFamily: 'var(--font-serif)' }}>
+                          / ₹{targetVal.toLocaleString()}
+                        </span>
+                      </div>
+
+                      <div className="progress-track" style={{ height: '8px', marginTop: '10px' }}>
+                        <div 
+                          className="progress-fill" 
+                          style={{ 
+                            width: `${pct}%`, 
+                            backgroundColor: isCompleted ? '#059669' : (isHigh ? '#059669' : '#475569') 
+                          }} 
+                        />
                       </div>
                     </div>
 
-                    <div style={{ fontSize: '20px', fontWeight: '700', color: '#0f172a', marginTop: '10px', fontFamily: 'var(--font-serif)' }}>
-                      {g.name}
-                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '16px', paddingTop: '12px', borderTop: '1px solid #e2e8f0' }}>
+                      {isCompleted ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: '#059669', fontWeight: '700', fontFamily: 'var(--font-sans)' }}>
+                          <CheckCircle2 size={15} color="#059669" />
+                          <span>Goal Achieved!</span>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: isHigh ? '#059669' : '#64748b', fontWeight: '600', fontFamily: 'var(--font-sans)' }}>
+                          {isHigh ? <TrendingUp size={14} /> : <Calendar size={14} />}
+                          <span>{g.targetDate || 'Expected in 12 months'}</span>
+                        </div>
+                      )}
 
-                    <div style={{ marginTop: '14px', display: 'flex', alignItems: 'baseline', gap: '6px' }}>
-                      <span className="mono" style={{ fontSize: '24px', fontWeight: '700', color: '#0f172a', fontFamily: 'var(--font-serif)' }}>
-                        ₹{(g?.current || 0).toLocaleString()}
-                      </span>
-                      <span className="mono" style={{ fontSize: '12px', color: '#64748b', fontFamily: 'var(--font-serif)' }}>
-                        / ₹{(g?.target || 0).toLocaleString()}
-                      </span>
-                    </div>
-
-                    <div className="progress-track" style={{ height: '8px', marginTop: '10px' }}>
-                      <div 
-                        className="progress-fill" 
-                        style={{ 
-                          width: `${pct}%`, 
-                          backgroundColor: isHigh ? '#059669' : '#475569' 
-                        }} 
-                      />
+                      {isCompleted ? (
+                        <div style={{
+                          padding: '4px 10px',
+                          backgroundColor: '#dcfce7',
+                          color: '#15803d',
+                          borderRadius: '20px',
+                          fontSize: '11px',
+                          fontWeight: '700',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          border: '1px solid #bbf7d0'
+                        }}>
+                          <CheckCircle2 size={13} color="#15803d" />
+                          <span>Completed</span>
+                        </div>
+                      ) : (
+                        <button 
+                          onClick={() => handleOpenEdit(g)}
+                          className="btn btn-secondary btn-sm"
+                          style={{ padding: '4px 10px', fontSize: '11px' }}
+                        >
+                          <Edit size={12} />
+                          <span>Edit & Add Money</span>
+                        </button>
+                      )}
                     </div>
                   </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '16px', paddingTop: '12px', borderTop: '1px solid #e2e8f0' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: isHigh ? '#059669' : '#64748b', fontWeight: '600', fontFamily: 'var(--font-sans)' }}>
-                      {isHigh ? <TrendingUp size={14} /> : <Calendar size={14} />}
-                      <span>{g.targetDate}</span>
-                    </div>
-
-                    <button 
-                      onClick={() => handleOpenEdit(g)}
-                      className="btn btn-secondary btn-sm"
-                      style={{ padding: '4px 10px', fontSize: '11px' }}
-                    >
-                      <Edit size={12} />
-                      <span>Edit & Add Money</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
 
         </div>
@@ -290,11 +443,11 @@ export default function AtlasStrategistView({ goals, setGoals, userProfile }) {
           </div>
 
           <button 
-            onClick={() => setIsCommitted(true)}
+            onClick={handleCommitPlan}
             className="btn btn-black"
-            style={{ width: '100%', padding: '12px', marginTop: 'auto', justifyContent: 'center' }}
+            style={{ width: '100%', padding: '12px', marginTop: 'auto', justifyContent: 'center', backgroundColor: isCommitted ? '#059669' : '#0f172a' }}
           >
-            {isCommitted ? '✓ Plan Committed' : 'Commit to Plan'}
+            {isCommitted ? '✓ Plan Committed & Goal Provisioned' : 'Commit to Plan & Create Goal'}
           </button>
         </div>
 
@@ -335,26 +488,47 @@ export default function AtlasStrategistView({ goals, setGoals, userProfile }) {
               </div>
 
               {/* Add Money Input */}
-              <div style={{
-                padding: '14px',
-                backgroundColor: '#d1fae5',
-                borderRadius: '8px',
-                border: '1px solid #a7f3d0'
-              }}>
-                <label style={{ fontSize: '12px', color: '#065f46', fontWeight: '700', marginBottom: '4px', display: 'block' }}>
-                  + Add Extra Money to Goal (₹)
-                </label>
-                <input
-                  type="number"
-                  className="input"
-                  placeholder="e.g. 5000"
-                  value={addFundsAmount}
-                  onChange={(e) => setAddFundsAmount(e.target.value)}
-                />
-                <div style={{ fontSize: '11px', color: '#047857', marginTop: '4px' }}>
-                  Current Saved: <strong>₹{Number(editCurrent).toLocaleString()}</strong> → New Total: <strong>₹{(Number(editCurrent) + (Number(addFundsAmount) || 0)).toLocaleString()}</strong>
+              {(Number(editCurrent) >= Number(editTarget) || editingGoal?.status === 'completed') ? (
+                <div style={{
+                  padding: '14px',
+                  backgroundColor: '#ecfdf5',
+                  borderRadius: '8px',
+                  border: '1px solid #6ee7b7',
+                  color: '#047857',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px'
+                }}>
+                  <CheckCircle2 size={22} color="#059669" />
+                  <div>
+                    <div style={{ fontSize: '13px', fontWeight: '700' }}>Goal Completed!</div>
+                    <div style={{ fontSize: '11px', marginTop: '2px' }}>
+                      This savings objective has reached 100% of its target (₹{Number(editTarget).toLocaleString()}). No additional funds can be added.
+                    </div>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div style={{
+                  padding: '14px',
+                  backgroundColor: '#d1fae5',
+                  borderRadius: '8px',
+                  border: '1px solid #a7f3d0'
+                }}>
+                  <label style={{ fontSize: '12px', color: '#065f46', fontWeight: '700', marginBottom: '4px', display: 'block' }}>
+                    + Add Extra Money to Goal (₹)
+                  </label>
+                  <input
+                    type="number"
+                    className="input"
+                    placeholder="e.g. 5000"
+                    value={addFundsAmount}
+                    onChange={(e) => setAddFundsAmount(e.target.value)}
+                  />
+                  <div style={{ fontSize: '11px', color: '#047857', marginTop: '4px' }}>
+                    Current Saved: <strong>₹{Number(editCurrent).toLocaleString()}</strong> → New Total: <strong>₹{(Number(editCurrent) + (Number(addFundsAmount) || 0)).toLocaleString()}</strong>
+                  </div>
+                </div>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
