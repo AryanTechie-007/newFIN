@@ -1,84 +1,84 @@
 # FinMate AI — Repository Status & Change Audit Log
 
 ## Overview
-This document tracks all changes made to the **FinMate AI** repository, including securing API credentials, refactoring the frontend for full-stack backend API integration, removing hardcoded user data, updating branding, and enforcing robust error handling across all application views.
+This document tracks all architectural, full-stack, and UI/UX changes implemented in the **FinMate AI** repository. It details backend API integration, multi-agent AI orchestration, state synchronization, client security hardening, and production build verification.
 
 ---
 
-## 🔒 1. Gemini API Security Model
-- **Client-Side Key Elimination**: Direct Google Gemini API calls (`https://generativelanguage.googleapis.com`) have been **completely removed** from frontend code.
+## 🔒 1. Gemini API Security & Backend Proxy Architecture
+- **Client-Side Key Elimination**: Direct Google Gemini API requests (`generativelanguage.googleapis.com`) have been completely removed from frontend code.
 - **Backend AI Proxy**: `src/services/geminiService.js` delegates directly to `conversationService.sendMessage` (`POST /api/ai/chat`).
-- **Environment Protection**: `GEMINI_API_KEY` is not present in `.env`, `.env.example`, `vite.config.js`, or any frontend source files. All AI keys remain exclusively on the backend.
+- **Credential Protection**: `GEMINI_API_KEY` is confined exclusively to the backend Node server environment (`backend/.env`). No frontend bundle exposes API credentials.
 
 ---
 
-## 🚀 2. Full-Stack Frontend API Architecture
-Modular service modules created in `src/services/`:
-- `src/services/api.js`: Base HTTP client wrapper utilizing `VITE_API_BASE_URL` (`http://localhost:5000/api`). Manages authentication headers (`Authorization: Bearer <token>`).
-- `src/services/authService.js`: Interface for `/api/auth/register`, `/login`, `/logout`, and `/me`. Supports graceful offline fallback when testing without a running backend server.
-- `src/services/profileService.js`: Interface for `/api/profile/onboarding`, `/profile`, `/financial-health`, and `/export`.
-- `src/services/goalService.js`: Interface for `/api/goals` CRUD operations.
-- `src/services/transactionService.js`: Interface for `/api/transactions`, `/budgets`, and `/export`.
-- `src/services/conversationService.js`: Interface for persistent AI conversation history (`/api/ai/conversations`, `/chat`).
+## 🚀 2. Full-Stack Backend Integration & API Layer
+A dedicated Node/Express REST API server (`backend/`) backed by SQLite provides persistent state management across modules:
+- **`backend/src/routes/auth.js`**: Endpoints for user registration (`/register`), authentication (`/login`), session validation (`/me`), and logout (`/logout`).
+- **`backend/src/routes/users.js`**: User financial profile updates, onboarding payload persistence, and settings synchronization (`/api/profile`).
+- **`backend/src/routes/goals.js`**: Savings goal CRUD operations (`GET`, `POST`, `PUT`, `DELETE /api/goals`).
+- **`backend/src/routes/budget.js`**: Category budget caps, live expense logging, and cash flow tracking (`/api/budgets`, `/api/transactions`).
+- **`backend/src/routes/coach.js`**: Master Agent John chat orchestrator, multi-agent trace generator (`Sentinel → Iris → Atlas → Nova`), price scraper invoker, and automatic goal proposal parsing.
+- **`backend/src/services/priceScraper.js`**: Live e-commerce price discovery module providing real-time product price estimates for savings target planning.
+
+Modular frontend API clients in `src/services/`:
+- `src/services/api.js`: Axios instance with JWT bearer token header handling (`VITE_API_BASE_URL`).
+- `src/services/authService.js`: User authentication API bridge.
+- `src/services/profileService.js`: Profile and onboarding data bridge.
+- `src/services/goalService.js`: Savings goal persistence bridge.
+- `src/services/transactionService.js`: Transaction and budget tracking bridge.
+- `src/services/conversationService.js`: AI session & chat history bridge.
 
 ---
 
-## 👤 3. Authentication, Onboarding & User Data
-- **`App.jsx`**: Startup session checking via `GET /api/auth/me`. Unauthenticated users redirect to `AuthView.jsx`.
-- **`AuthView.jsx`**: Integrated with `authService.login` and `authService.register` with loading indicators, error alerts, and no password caching.
-- **`OnboardingView.jsx`**: Collects real user profile details (Name, Email, Role, Income, Fixed/Variable expenses, Primary goal, Allocation, Risk strategy) and submits to `POST /api/profile/onboarding`.
-- **Dynamic Profile & Dashboards**: Replaced production dependency on hardcoded "Aryan" data with authenticated user profile state.
+## 👤 3. Authentication, Onboarding & State Persistence
+- **Session Restoration (`App.jsx`)**: Verifies stored JWT token against `GET /api/auth/me` on startup. Unauthenticated users are routed to `AuthView.jsx`.
+- **User Onboarding (`OnboardingView.jsx`)**: Captures actual user financial parameters (Monthly Income, Fixed Housing Costs, Target Goal, Risk Preference) and updates the backend database via `POST /api/profile/onboarding`.
+- **Dynamic Profile State**: Removed production reliance on hardcoded mock profiles. Views dynamically consume the authenticated user's financial profile.
 
 ---
 
-## 🤖 4. Master Agent John & Multi-Agent UI
-- **Branding Update**: Removed "Gemini" text next to John across all views and documentation (e.g. `John (Gemini AI)` → `John`).
-- **Persistent AI Sessions (`JohnCoachDashboard.jsx`)**: Loads conversation sessions, renders dynamic multi-agent reasoning traces (`Sentinel`, `Iris`, `Atlas`, `Nova`), and supports interactive goal proposals (`Accept & Create Goal` / `Decline`).
-- **Trace Parsing Fix**: Safely parses `trace.agent` string names to prevent `trace.agent.toLowerCase is not a function` errors.
+## 🤖 4. Master Agent John & Interactive Goal Proposals
+- **Multi-Agent Reasoning Accordions**: `JohnCoachDashboard.jsx` displays multi-agent thought process traces (`Sentinel → Iris → Atlas → Nova`) for total transparency.
+- **User-Consent Goal Proposals**: When John suggests a new target savings objective, an interactive card renders with `[ Accept & Create Goal ]` and `[ Decline ]`. Accepting the proposal invokes `goalService.createGoal()`, immediately appending the item to the user's active goals in Atlas.
+- **Context-Aware Prompts & Scraper Integration**: Prompts leverage price scraper output to provide exact cost figures and timelines.
 
 ---
 
-## 🛡️ 5. Display Safety & Bug Remediation
-- **React ErrorBoundary**: Wrapped the main command center inside a top-level `ErrorBoundary` in `App.jsx` to prevent blank white screens.
-- **Null Safety**: Added optional chaining and safe numeric fallbacks (`(val || 0).toLocaleString()`) across `Sidebar.jsx`, `SettingsView.jsx`, `NovaGuardianView.jsx`, `AtlasStrategistView.jsx`, and `FinancialHealthView.jsx`.
-- **Sample Prompts Fix**: Fixed `SAMPLE_QUERIES` object rendering in `JohnCoachDashboard.jsx` (`{label, query}`), resolving the `Objects are not valid as a React child` error.
-- **Reference Error Fix**: Fixed `profile is not defined` error in `FinancialHealthView.jsx` by using the `userProfile` prop.
+## 🛡️ 5. UI/UX Refinement, Null Safety & Error Resilience
+- **React ErrorBoundary**: Wrapped `App.jsx` core views inside `ErrorBoundary` to gracefully capture component runtime errors and avoid blank white screens.
+- **Null Safety & Defensive Formatting**: Applied optional chaining (`?.`) and fallback defaults (`(val || 0).toLocaleString()`) across `Sidebar.jsx`, `SettingsView.jsx`, `NovaGuardianView.jsx`, `AtlasStrategistView.jsx`, `FinancialHealthView.jsx`, and `JohnCoachDashboard.jsx`.
+- **Clean Design System**: Styled light/emerald visual theme (`#005F41` primary emerald, `#F4F6F8` canvas background, `#0F172A` Slate headings) with standard typography (`Arial` body, `Times New Roman` serif headers).
 
 ---
 
-## 📁 6. File Modification Index
+## 📁 6. Complete File Modification Index
 
-| File | Status | Description |
+| File Path | Status | Summary of Changes |
 | --- | --- | --- |
-| `src/services/api.js` | Created | Base HTTP API client using `VITE_API_BASE_URL` |
-| `src/services/authService.js` | Created | Auth endpoints (`/api/auth/register`, `/login`, `/logout`, `/me`) |
-| `src/services/profileService.js` | Created | User profile & financial health endpoints (`/api/profile`, `/onboarding`) |
-| `src/services/goalService.js` | Created | Savings goals CRUD endpoints (`/api/goals`) |
-| `src/services/transactionService.js` | Created | Transactions & budget endpoints (`/api/transactions`, `/budgets`) |
-| `src/services/conversationService.js` | Created | Persistent AI conversation endpoints (`/api/ai/conversations`, `/chat`) |
-| `src/services/geminiService.js` | Modified | Secured AI service delegating to backend `/api/ai/chat` |
-| `src/App.jsx` | Modified | Session checking, auth routing, API orchestrator, ErrorBoundary wrapper |
-| `src/components/AuthView.jsx` | Modified | Backend login/signup integration with loading and error states |
-| `src/components/OnboardingView.jsx` | Modified | Real financial user input collection & backend submission |
-| `src/components/JohnCoachDashboard.jsx` | Modified | Persistent conversation loader, trace parser fix, prompt object fix |
-| `src/components/AtlasStrategistView.jsx` | Modified | Goal management via `goalService`, null-safe numeric formatting |
-| `src/components/NovaGuardianView.jsx` | Modified | Budget guardian via `transactionService`, null-safe numeric formatting |
-| `src/components/TransactionCategorizerView.jsx` | Modified | Transaction parser via `transactionService` |
-| `src/components/FinancialHealthView.jsx` | Modified | Wellness scorecard via `profileService`, fixed `profile` reference bug |
-| `src/components/SettingsView.jsx` | Modified | Profile & budget editor via backend APIs, null-safe numeric formatting |
-| `src/components/Sidebar.jsx` | Modified | Null-safe income formatting |
-| `src/components/IrisAdvisorView.jsx` | Modified | Consumes dynamic `userProfile` prop |
-| `src/components/SentinelPredictorView.jsx` | Modified | Consumes dynamic `userProfile` prop |
-| `src/data/mockFinancialData.js` | Modified | Generic default user profile template |
-| `.env` | Modified | Configured `VITE_API_BASE_URL=http://localhost:5000/api` |
-| `.env.example` | Modified | Configured `VITE_API_BASE_URL=http://localhost:5000/api` |
-| `vite.config.js` | Modified | Clean Vite configuration |
-| `README.md` | Modified | Updated architecture docs and John branding |
-| `status_check.md` | Updated | Repository status and change audit log (this document) |
+| `backend/src/routes/coach.js` | Modified | Integrated Gemini AI proxy, multi-agent trace synthesis, price scraper, and goal proposal parser |
+| `backend/src/routes/goals.js` | Modified | Enhanced CRUD logic for savings goals and progress updates |
+| `backend/src/routes/users.js` | Modified | Added onboarding profile handling and user settings endpoints |
+| `backend/src/services/priceScraper.js` | Created | E-commerce product price estimation engine for savings targets |
+| `src/App.jsx` | Modified | Auth routing, session restoration, ErrorBoundary wrapper, dynamic view state |
+| `src/components/JohnCoachDashboard.jsx` | Modified | Multi-agent reasoning trace accordions, user-consent goal proposal cards, persistent AI sessions |
+| `src/components/AtlasStrategistView.jsx` | Modified | Goal editing, target adjustments, direct fund additions (`+ Add Extra Money`), backend syncing |
+| `src/components/NovaGuardianView.jsx` | Modified | Real-time budget logger, category limit recalculations, expense tracking via backend APIs |
+| `src/components/OnboardingView.jsx` | Modified | Financial questionnaire capturing income, fixed costs, primary goal, and risk tolerance |
+| `src/components/AuthView.jsx` | Modified | Backend authentication integration with loading indicators and error handling |
+| `src/components/SettingsView.jsx` | Modified | Profile and category limit editor communicating with `/api/profile` |
+| `src/components/Sidebar.jsx` | Modified | Null-safe user income display, dynamic user header, logout button |
+| `src/services/geminiService.js` | Modified | Client-side API key eliminated; routes chat calls through backend proxy |
+| `src/services/goalService.js` | Modified | Endpoints for savings goal CRUD operations |
+| `src/services/authService.js` | Modified | Auth helper methods for login, signup, session checking |
+| `README.md` | Updated | Comprehensive full-stack architecture, run instructions, design system details |
+| `status_checker.md` | Created | Repository change audit log (this document) |
+| `status_check.md` | Updated | Synchronized audit log for repository status tracking |
 
 ---
 
-## 🛠️ 7. Verification & Build Status
-- **Production Build**: **SUCCESSFUL** (`npm run build` completed in 0.92s with 0 errors).
-- **Gemini API Key Exposed in Client Code?**: **NO**.
-- **Git Working Tree Status**: **Clean**.
+## 🛠️ 7. Verification & Build Audit
+
+1. **Vite Production Build**: Verified with `npm run build` (Completed successfully with 0 errors).
+2. **Client Security Audit**: Confirmed zero exposure of `GEMINI_API_KEY` in frontend source code or build artifacts.
+3. **Repository Status**: All modifications staged, committed, and synchronized with remote repository `origin/main`.
